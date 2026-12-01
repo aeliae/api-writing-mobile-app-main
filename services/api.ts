@@ -27,15 +27,23 @@ import { estimateCost } from '@/utils/helpers';
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
+// OpenRouter's :floor route sorts for price and includes Flex-tier endpoints.
+// Keep the base model ID in app state so display names and cost lookup remain stable.
+const FLEX_TIER_MODEL_IDS = new Set(['google/gemini-4-argon']);
+
+function getRequestModelId(modelId: string): string {
+  return FLEX_TIER_MODEL_IDS.has(modelId) ? `${modelId}:floor` : modelId;
+}
+
 // Token/cost safety caps (in characters, ~4 chars per token)
 const MAX_KNOWLEDGE_INDEX_CHARS = 6000;
 const MAX_RELEVANT_CHUNKS = 5;
 const MAX_CHUNK_CONTEXT_CHARS = 20000;
 const MAX_FULL_FILE_CHARS = 30000;
 const MAX_MEMORY_CONTEXT_CHARS = 12000;
-const MAX_FULL_MEMORY_CONTEXT_CHARS = 34000;
-const MAX_CURATED_MEMORY_CONTEXT_CHARS = 34000;
-const MAX_MEMORY_ENTRY_CHARS = 8000;
+const MAX_FULL_MEMORY_CONTEXT_CHARS = 24000;
+const MAX_CURATED_MEMORY_CONTEXT_CHARS = 24000;
+const MAX_MEMORY_ENTRY_CHARS = 5000;
 const MAX_FALLBACK_MEMORY_ENTRIES = 12;
 const MEMORY_QUERY_STOP_WORDS = new Set([
   'about', 'after', 'also', 'before', 'because', 'current', 'describe', 'does',
@@ -612,7 +620,7 @@ export async function sendMessage(
         'X-Title': 'Creative Writing Assistant',
       },
       body: JSON.stringify({
-        model: settings.selectedModel,
+        model: getRequestModelId(settings.selectedModel),
         messages,
         max_tokens: Math.min(
           MAX_MAX_OUTPUT_TOKENS,
