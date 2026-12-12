@@ -101,6 +101,20 @@ export const DEFAULT_TEMPERATURE = 0.7;
 export const MIN_TEMPERATURE = 0;
 export const MAX_TEMPERATURE = 2;
 
+export type ModelServiceTier = 'auto' | 'default' | 'flex' | 'priority' | 'scale';
+export type ModelReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export interface ModelOption {
+  id: string;
+  name: string;
+  provider: string;
+  contextLength: string;
+  inputCost: string;
+  outputCost: string;
+  serviceTier?: ModelServiceTier;
+  reasoningEffort?: ModelReasoningEffort;
+}
+
 export interface ApiUsage {
   promptTokens: number;
   completionTokens: number;
@@ -120,7 +134,7 @@ export const DEFAULT_SYSTEM_PROMPTS = {
   general: `You are a creative writing assistant. Help the writer develop their story, characters, and prose. Be encouraging while providing honest, constructive feedback. Adapt your style to match the genre and tone they're working in.`,
 };
 
-export const AVAILABLE_MODELS = [
+export const AVAILABLE_MODELS: ModelOption[] = [
   { id: 'anthropic/claude-3-haiku', name: 'Claude 3 Haiku', provider: 'Anthropic', contextLength: '200K', inputCost: '$0.25', outputCost: '$1.25' },
   { id: 'anthropic/claude-3.5-sonnet', name: 'Claude 3.5 Sonnet', provider: 'Anthropic', contextLength: '200K', inputCost: '$6', outputCost: '$30' },
   { id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro 0423', provider: 'DeepSeek', contextLength: '1M', inputCost: '$1.28', outputCost: '$2.56' },
@@ -129,7 +143,10 @@ export const AVAILABLE_MODELS = [
   { id: 'deepseek/deepseek-v4-flash-0731', name: 'DeepSeek V4 Flash 0731', provider: 'DeepSeek', contextLength: '1M', inputCost: '$0.0456', outputCost: '$0.30' },
   { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', provider: 'DeepSeek', contextLength: '1M', inputCost: '$0.0507', outputCost: '$0.2028' },
   { id: 'google/gemini-pro-1.5', name: 'Gemini Pro 1.5', provider: 'Google', contextLength: '1M', inputCost: '$1.25', outputCost: '$5' },
-  { id: 'google/gemini-4-argon', name: 'Gemini 4 Argon', provider: 'Google', contextLength: '1M', inputCost: '$2', outputCost: '$10' },
+  { id: 'google/gemini-4-argon', name: 'Gemini 4 Argon', provider: 'Google', contextLength: '1M', inputCost: '$2', outputCost: '$10', serviceTier: 'flex' },
+  { id: 'google/gemini-4-carbon', name: 'Gemini 4 Carbon', provider: 'Google', contextLength: '1M', inputCost: '$2', outputCost: '$10', serviceTier: 'flex', reasoningEffort: 'low' },
+  { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon', provider: 'Google', contextLength: '1M', inputCost: '$1.50', outputCost: '$7.50', serviceTier: 'flex', reasoningEffort: 'low' },
+  { id: 'google/gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', provider: 'Google', contextLength: '1M', inputCost: '$0.75', outputCost: '$3.75', serviceTier: 'flex', reasoningEffort: 'medium' },
   { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B (Free)', provider: 'Google', contextLength: '262K', inputCost: 'Free', outputCost: 'Free' },
   { id: 'google/gemma-4-31b-it', name: 'Gemma 4 31B (Paid)', provider: 'Google', contextLength: '262K', inputCost: '$0.20', outputCost: '$0.40' },
   { id: 'meta-llama/llama-3.1-70b-instruct', name: 'Llama 3.1 70B', provider: 'Meta', contextLength: '128K', inputCost: '$0.72', outputCost: '$0.72' },
