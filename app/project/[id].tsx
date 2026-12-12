@@ -44,7 +44,7 @@ import { useApp } from '@/contexts/AppContext';
 import { Button, EmptyState, LoadingIndicator, Modal, FilesPanel, Input } from '@/components';
 import { sendMessage, ApiError } from '@/services/api';
 import { formatTokens, formatDate, getModelDisplayName } from '@/utils/helpers';
-import { ChatThread, MemoryMode, Message, Project, QUICK_ACTIONS } from '@/types';
+import { ApiUsage, ChatThread, MemoryMode, Message, Project, QUICK_ACTIONS } from '@/types';
 import * as storage from '@/services/storage';
 import { FileSizeLimitError, UnsupportedFileTypeError } from '@/utils/fileImport';
 
@@ -253,7 +253,7 @@ export default function ProjectScreen() {
   const [liveMessages, setLiveMessages] = useState<Message[]>([]);
   const [currentTab, setCurrentTab] = useState<TabType>('chat');
   const [toolsTab, setToolsTab] = useState<ToolsSubTab>('outline');
-  const [lastUsage, setLastUsage] = useState<{ promptTokens: number; completionTokens: number; total: number } | null>(null);
+  const [lastUsage, setLastUsage] = useState<ApiUsage | null>(null);
   const [systemPromptModalVisible, setSystemPromptModalVisible] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [threadTitleModalVisible, setThreadTitleModalVisible] = useState(false);
@@ -484,11 +484,7 @@ export default function ProjectScreen() {
         }
       );
 
-      setLastUsage({
-        promptTokens: response.usage.promptTokens,
-        completionTokens: response.usage.completionTokens,
-        total: response.usage.totalTokens,
-      });
+      setLastUsage(response.usage);
 
       await Promise.all([
         loadMessages(currentProject.id, currentThread.id),
@@ -562,11 +558,7 @@ export default function ProjectScreen() {
         }
       );
 
-      setLastUsage({
-        promptTokens: response.usage.promptTokens,
-        completionTokens: response.usage.completionTokens,
-        total: response.usage.totalTokens,
-      });
+      setLastUsage(response.usage);
 
       await Promise.all([
         loadMessages(currentProject.id, currentThread.id),
@@ -1035,7 +1027,13 @@ Consider pacing, tension building, and character development.`;
         ListFooterComponent={lastUsage && !isLoading ? (
           <View style={styles.usageContainer}>
             <Text style={[styles.usageText, { color: colors.textTertiary }]}>
-              Tokens: {formatTokens(lastUsage.total)} (Prompt: {formatTokens(lastUsage.promptTokens)}, Completion: {formatTokens(lastUsage.completionTokens)})
+              Tokens: {formatTokens(lastUsage.totalTokens)} (Prompt: {formatTokens(lastUsage.promptTokens)}, Completion: {formatTokens(lastUsage.completionTokens)})
+              {' · '}
+              {lastUsage.cachedTokens === undefined
+                ? 'Cache: unavailable'
+                : `Cache: ${formatTokens(lastUsage.cachedTokens)} (${lastUsage.promptTokens > 0
+                  ? Math.round((lastUsage.cachedTokens / lastUsage.promptTokens) * 100)
+                  : 0}%)`}
             </Text>
           </View>
         ) : null}
