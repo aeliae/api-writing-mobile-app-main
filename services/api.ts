@@ -27,14 +27,6 @@ import { estimateCost } from '@/utils/helpers';
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
-// OpenRouter's :floor route sorts for price and includes Flex-tier endpoints.
-// Keep the base model ID in app state so display names and cost lookup remain stable.
-const FLEX_TIER_MODEL_IDS = new Set(['google/gemini-4-argon']);
-
-function getRequestModelId(modelId: string): string {
-  return FLEX_TIER_MODEL_IDS.has(modelId) ? `${modelId}:floor` : modelId;
-}
-
 // Token/cost safety caps (in characters, ~4 chars per token)
 const MAX_KNOWLEDGE_INDEX_CHARS = 6000;
 const MAX_RELEVANT_CHUNKS = 5;
@@ -620,7 +612,7 @@ export async function sendMessage(
         'X-Title': 'Creative Writing Assistant',
       },
       body: JSON.stringify({
-        model: getRequestModelId(settings.selectedModel),
+        model: settings.selectedModel,
         messages,
         max_tokens: Math.min(
           MAX_MAX_OUTPUT_TOKENS,
