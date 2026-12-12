@@ -27,15 +27,35 @@ import { estimateCost } from '@/utils/helpers';
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
+function getSessionId(threadId: string, modelId: string, requestKind: 'chat' | 'summary'): string {
+  return `creative-writer:${requestKind}:${threadId}:${modelId}`.slice(0, 256);
+}
+
+function getModelRequestOptions(modelId: string, sessionId: string): {
+  model: string;
+  session_id: string;
+  service_tier?: string;
+  reasoning_effort?: string;
+} {
+  const model = AVAILABLE_MODELS.find(option => option.id === modelId);
+
+  return {
+    model: modelId,
+    session_id: sessionId,
+    ...(model?.serviceTier ? { service_tier: model.serviceTier } : {}),
+    ...(model?.reasoningEffort ? { reasoning_effort: model.reasoningEffort } : {}),
+  };
+}
+
 // Token/cost safety caps (in characters, ~4 chars per token)
 const MAX_KNOWLEDGE_INDEX_CHARS = 6000;
 const MAX_RELEVANT_CHUNKS = 5;
 const MAX_CHUNK_CONTEXT_CHARS = 20000;
 const MAX_FULL_FILE_CHARS = 30000;
-const MAX_MEMORY_CONTEXT_CHARS = 13000;
-const MAX_FULL_MEMORY_CONTEXT_CHARS = 34000;
-const MAX_CURATED_MEMORY_CONTEXT_CHARS = 34000;
-const MAX_MEMORY_ENTRY_CHARS = 9000;
+const MAX_MEMORY_CONTEXT_CHARS = 12000;
+const MAX_FULL_MEMORY_CONTEXT_CHARS = 24000;
+const MAX_CURATED_MEMORY_CONTEXT_CHARS = 24000;
+const MAX_MEMORY_ENTRY_CHARS = 5000;
 const MAX_FALLBACK_MEMORY_ENTRIES = 12;
 const MEMORY_QUERY_STOP_WORDS = new Set([
   'about', 'after', 'also', 'before', 'because', 'current', 'describe', 'does',
@@ -49,6 +69,8 @@ const MEMORY_QUERY_STOP_WORDS = new Set([
 // Keep the recent transcript bounded. Older turns are folded into a persisted
 // summary so long conversations do not resend their entire history.
 const RECENT_HISTORY_TOKEN_BUDGET = 6000;
+const SUMMARY_MIN_NEW_TOKENS = 1200;
+const SUMMARY_MAX_OVERFLOW_TOKENS = 2400;
 const MAX_SUMMARY_SOURCE_CHARS = 32000;
 const SUMMARY_MAX_OUTPUT_TOKENS = 800;
 const SUMMARY_MODEL = 'openai/gpt-4o-mini';
@@ -68,6 +90,37 @@ interface OpenRouterResponse {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens: number;
+    cache_discount?: number;
+    prompt_tokens_details?: {
+      cached_tokens?: number;
+      cache_write_tokens?: number;
+    };
+  };
+}
+
+type OpenRouterUsage = NonNullable<OpenRouterResponse['usage']>;
+
+function buildApiUsage(
+  usage: OpenRouterUsage | undefined,
+  fallbackPromptTokens: number,
+  fallbackCompletionTokens: number,
+  modelId: string,
+  requestKind: 'chat' | 'summary',
+): ApiUsage {
+  const promptTokens = usage?.prompt_tokens ?? fallbackPromptTokens;
+  const completionTokens = usage?.completion_tokens ?? fallbackCompletionTokens;
+  const totalTokens = usage?.total_tokens ?? promptTokens + completionTokens;
+  const promptDetails = usage?.prompt_tokens_details;
+
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    cachedTokens: promptDetails?.cached_tokens,
+    cacheWriteTokens: promptDetails?.cache_write_tokens,
+    cacheDiscount: usage?.cache_discount,
+    modelId,
+    requestKind,
   };
 }
 
@@ -96,6 +149,13 @@ function estimateTextTokens(text: string): number {
   // This is deliberately conservative. Exact tokenization differs by model,
   // but a character budget is sufficient to prevent unbounded growth here.
   return Math.ceil(text.length / 4);
+}
+
+function estimateMessageTokens(messages: ConversationHistoryMessage[]): number {
+  return messages.reduce(
+    (total, message) => total + estimateTextTokens(message.content) + 4,
+    0,
+  );
 }
 
 function getRecentHistoryStartIndex(history: ConversationHistoryMessage[]): number {
@@ -139,6 +199,7 @@ function formatTranscriptForSummary(messages: ConversationHistoryMessage[]): str
 }
 
 async function summarizeConversation(
+  threadId: string,
   apiKey: string,
   existingSummary: string,
   messages: ConversationHistoryMessage[],
@@ -166,6 +227,7 @@ async function summarizeConversation(
       },
       body: JSON.stringify({
         model: SUMMARY_MODEL,
+        session_id: getSessionId(threadId, SUMMARY_MODEL, 'summary'),
         messages: [
           {
             role: 'system',
@@ -196,9 +258,7 @@ async function summarizeConversation(
 
     if (totalTokens > 0) {
       const usage: ApiUsage = {
-        promptTokens,
-        completionTokens,
-        totalTokens,
+        ...buildApiUsage(data.usage, promptTokens, completionTokens, SUMMARY_MODEL, 'summary'),
         cost: estimateCost(promptTokens, completionTokens, SUMMARY_MODEL),
       };
 
@@ -248,7 +308,17 @@ async function prepareConversationHistory(
     return { history: history.slice(recentStartIndex), summary: existingSummary };
   }
 
-  const summaryResult = await summarizeConversation(apiKey, existingSummary, messagesToSummarize);
+  const summarySourceTokens = estimateMessageTokens(messagesToSummarize);
+  const uncompressedHistoryTokens = estimateMessageTokens(history.slice(summaryCount));
+  const shouldRefreshSummary = !existingSummary
+    || summarySourceTokens >= SUMMARY_MIN_NEW_TOKENS
+    || uncompressedHistoryTokens > RECENT_HISTORY_TOKEN_BUDGET + SUMMARY_MAX_OVERFLOW_TOKENS;
+
+  if (existingSummary && !shouldRefreshSummary) {
+    return { history: history.slice(summaryCount), summary: existingSummary };
+  }
+
+  const summaryResult = await summarizeConversation(threadId, apiKey, existingSummary, messagesToSummarize);
   if (summaryResult) {
     await updateThread(threadId, {
       contextSummary: summaryResult.summary,
@@ -547,20 +617,28 @@ export async function sendMessage(
     const memoryContext = buildMemoryContext(memories, memoryQueryTerms, memoryMode);
     const knowledgeContext = await buildProjectKnowledgeContext(projectId, userMessage, requestHistory);
 
-    let fullSystemPrompt = systemPrompt;
+    const turnContextParts: string[] = [];
     if (preparedConversation.summary) {
-      fullSystemPrompt += `\n\n## Conversation Summary:\n${preparedConversation.summary}`;
+      turnContextParts.push(`## Conversation Summary:\n${preparedConversation.summary}`);
     }
-    if (memoryContext) fullSystemPrompt += memoryContext;
-    if (knowledgeContext) fullSystemPrompt += knowledgeContext;
-    if (context) fullSystemPrompt += '\n\n' + context;
+    if (memoryContext) turnContextParts.push(memoryContext);
+    if (knowledgeContext) turnContextParts.push(knowledgeContext);
+    if (context) turnContextParts.push(context);
 
-    if (fullSystemPrompt.trim()) {
-      messages.push({ role: 'system', content: fullSystemPrompt.trim() });
+    if (systemPrompt.trim()) {
+      messages.push({ role: 'system', content: systemPrompt.trim() });
     }
 
     for (const msg of requestHistory) {
       messages.push({ role: msg.role, content: msg.content });
+    }
+
+    const turnContext = turnContextParts
+      .map(part => part.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    if (turnContext) {
+      messages.push({ role: 'system', content: turnContext });
     }
     messages.push({ role: 'user', content: userMessage });
 
@@ -570,6 +648,7 @@ export async function sendMessage(
     let promptTokens = 0;
     let completionTokens = 0;
     let totalTokens = 0;
+    let responseUsage: OpenRouterUsage | undefined;
     const processSseLine = (
       line: string,
       accumulated: string
@@ -590,9 +669,10 @@ export async function sendMessage(
           accumulated += delta;
         }
         if (chunk.usage) {
-          promptTokens = chunk.usage.prompt_tokens ?? 0;
-          completionTokens = chunk.usage.completion_tokens ?? 0;
-          totalTokens = chunk.usage.total_tokens ?? promptTokens + completionTokens;
+          responseUsage = chunk.usage as OpenRouterUsage;
+          promptTokens = responseUsage.prompt_tokens ?? promptTokens;
+          completionTokens = responseUsage.completion_tokens ?? completionTokens;
+          totalTokens = responseUsage.total_tokens ?? promptTokens + completionTokens;
         }
       } catch {
         // ignore malformed chunks
@@ -612,7 +692,10 @@ export async function sendMessage(
         'X-Title': 'Creative Writing Assistant',
       },
       body: JSON.stringify({
-        model: settings.selectedModel,
+        ...getModelRequestOptions(
+          settings.selectedModel,
+          getSessionId(threadId, settings.selectedModel, 'chat'),
+        ),
         messages,
         max_tokens: Math.min(
           MAX_MAX_OUTPUT_TOKENS,
@@ -620,6 +703,7 @@ export async function sendMessage(
         ),
         temperature: settings.temperature,
         stream: useStreaming,
+        ...(useStreaming ? { stream_options: { include_usage: true } } : {}),
       }),
     });
 
@@ -690,14 +774,18 @@ export async function sendMessage(
     } else {
       const data: OpenRouterResponse = await response.json();
       assistantContent = data.choices[0]?.message?.content || '';
-      promptTokens = data.usage?.prompt_tokens || 0;
-      completionTokens = data.usage?.completion_tokens || 0;
-      totalTokens = data.usage?.total_tokens || promptTokens + completionTokens;
+      responseUsage = data.usage;
+      promptTokens = data.usage?.prompt_tokens ?? 0;
+      completionTokens = data.usage?.completion_tokens ?? 0;
+      totalTokens = data.usage?.total_tokens ?? promptTokens + completionTokens;
     }
 
     responseProcessed = true;
 
-    const usage: ApiUsage = { promptTokens, completionTokens, totalTokens, cost: undefined };
+    const usage: ApiUsage = {
+      ...buildApiUsage(responseUsage, promptTokens, completionTokens, settings.selectedModel, 'chat'),
+      cost: undefined,
+    };
 
     const model = AVAILABLE_MODELS.find(m => m.id === settings.selectedModel);
     if (model) {
