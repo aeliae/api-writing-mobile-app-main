@@ -545,6 +545,11 @@ function normalizeStoredApiUsage(raw: unknown): ApiUsage | null {
   const promptTokens = readNumber(raw.promptTokens, raw.prompt_tokens);
   const completionTokens = readNumber(raw.completionTokens, raw.completion_tokens);
   const totalTokens = readNumber(raw.totalTokens, raw.total_tokens, raw.total);
+  const cachedTokens = readNumber(raw.cachedTokens, raw.cached_tokens);
+  const cacheWriteTokens = readNumber(raw.cacheWriteTokens, raw.cache_write_tokens);
+  const cacheDiscount = readNumber(raw.cacheDiscount, raw.cache_discount);
+  const modelId = readText(raw.modelId, raw.model_id);
+  const requestKind = readText(raw.requestKind, raw.request_kind);
 
   if (promptTokens === undefined || completionTokens === undefined || totalTokens === undefined) {
     return null;
@@ -555,6 +560,11 @@ function normalizeStoredApiUsage(raw: unknown): ApiUsage | null {
     completionTokens: Math.max(0, completionTokens),
     totalTokens: Math.max(0, totalTokens),
     cost: readText(raw.cost),
+    cachedTokens: cachedTokens === undefined ? undefined : Math.max(0, cachedTokens),
+    cacheWriteTokens: cacheWriteTokens === undefined ? undefined : Math.max(0, cacheWriteTokens),
+    cacheDiscount,
+    modelId,
+    requestKind: requestKind === 'chat' || requestKind === 'summary' ? requestKind : undefined,
   };
 }
 
