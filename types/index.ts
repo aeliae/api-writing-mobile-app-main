@@ -120,6 +120,16 @@ export interface ApiUsage {
   completionTokens: number;
   totalTokens: number;
   cost?: string;
+  /** Prompt tokens served from the provider's cache, when reported. */
+  cachedTokens?: number;
+  /** Prompt tokens written to the provider's cache, when reported. */
+  cacheWriteTokens?: number;
+  /** Provider-reported cache discount, when available. */
+  cacheDiscount?: number;
+  /** Model that produced this usage record. */
+  modelId?: string;
+  /** Distinguishes normal chat completions from background compaction. */
+  requestKind?: 'chat' | 'summary';
 }
 
 export interface ChatResponse {
