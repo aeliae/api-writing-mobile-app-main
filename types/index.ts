@@ -157,6 +157,7 @@ export const AVAILABLE_MODELS: ModelOption[] = [
   { id: 'google/gemini-4-carbon', name: 'Gemini 4 Carbon', provider: 'Google', contextLength: '1M', inputCost: '$2', outputCost: '$10', serviceTier: 'flex', reasoningEffort: 'low' },
   { id: 'google/gemini-4-neon', name: 'Gemini 4 Neon', provider: 'Google', contextLength: '1M', inputCost: '$1.50', outputCost: '$7.50', serviceTier: 'flex', reasoningEffort: 'low' },
   { id: 'google/gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', provider: 'Google', contextLength: '1M', inputCost: '$0.75', outputCost: '$3.75', serviceTier: 'flex', reasoningEffort: 'medium' },
+  { id: 'google/gemini-helium', name: 'Gemini Helium', provider: 'Google', contextLength: '1M', inputCost: '$0.75', outputCost: '$3.75', serviceTier: 'flex' },
   { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B (Free)', provider: 'Google', contextLength: '262K', inputCost: 'Free', outputCost: 'Free' },
   { id: 'google/gemma-4-31b-it', name: 'Gemma 4 31B (Paid)', provider: 'Google', contextLength: '262K', inputCost: '$0.20', outputCost: '$0.40' },
   { id: 'meta-llama/llama-3.1-70b-instruct', name: 'Llama 3.1 70B', provider: 'Meta', contextLength: '128K', inputCost: '$0.72', outputCost: '$0.72' },
