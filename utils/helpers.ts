@@ -59,6 +59,7 @@ export function estimateCost(promptTokens: number, completionTokens: number, mod
     'google/gemini-4-carbon': { input: 2, output: 10 },
     'google/gemini-4-neon': { input: 1.5, output: 7.5 },
     'google/gemini-4-hydrogen': { input: 0.75, output: 3.75 },
+    'google/gemini-helium': { input: 0.75, output: 3.75 },
     'google/gemma-4-31b-it:free': { input: 0, output: 0 },
     'google/gemma-4-31b-it': { input: 0.2, output: 0.4 },
     // Meta
